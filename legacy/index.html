@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f6b52">
+<title>Pointage Photo Live</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/vendor/supabase-js-2.120.1.umd.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<header><h1>📷 Pointage Photo Live</h1><div class="row" style="align-items:center"><span id="userLabel" class="muted"></span><button id="logout" class="secondary hidden">Déconnexion</button></div></header>
+
+<section id="loginView" class="card">
+<h2>Connexion</h2>
+<p class="muted">Connectez-vous avec l'adresse e-mail et le mot de passe fournis par l'administrateur.</p>
+<label for="email">Adresse e-mail</label><input id="email" type="email" autocomplete="username">
+<label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password">
+<div class="actions"><button id="loginBtn">Se connecter</button></div>
+<p class="muted">Les comptes sont créés par l'administrateur dans Supabase. Il n'y a pas d'inscription publique.</p>
+</section>
+
+<section id="agentView" class="hidden">
+<div class="card">
+<h2 id="hello">Espace agent</h2>
+<div class="row"><div><label for="workplace">Lieu de travail</label><select id="workplace"><option>Bureau</option><option>Télétravail</option><option>Déplacement / chantier</option></select></div></div>
+<div id="shiftStatus" class="status">Chargement de votre situation…</div>
+<div id="hourlyAlert" class="status warning hidden"></div>
+<p class="muted">La caméra doit être autorisée. Les photos sont envoyées dans le stockage privé de l'entreprise.</p>
+<video id="camera" class="video" autoplay playsinline muted></video>
+<div class="actions"><button id="cameraBtn" class="secondary">Activer la caméra</button><button id="flipBtn" class="secondary">Changer de caméra</button></div>
+<canvas id="canvas" class="hidden"></canvas>
+<div class="actions">
+<button id="entryBtn" disabled>Pointer l'entrée</button>
+<button id="hourlyBtn" disabled>Prendre la photo horaire</button>
+<button id="exitBtn" class="secondary" disabled>Pointer la sortie</button>
+</div>
+<p class="muted" id="countdown"></p>
+</div>
+<div class="card"><h2>Mon historique récent</h2><div id="myEvents" class="muted">Chargement…</div></div>
+</section>
+
+<section id="adminView" class="hidden">
+<div class="card">
+<h2>Tableau de bord administrateur</h2>
+<p class="muted">Les événements et photos de tous les agents sont centralisés ici.</p>
+<div class="row"><div><label for="filterDate">Date</label><input id="filterDate" type="date"></div><div><label for="filterAgent">Filtrer par e-mail</label><input id="filterAgent" type="text" placeholder="Rechercher un agent"></div></div>
+<div class="actions"><button id="refreshBtn">Actualiser</button><button id="csvBtn" class="secondary">Exporter CSV</button></div>
+<p id="adminCount" class="muted count" aria-live="polite"></p>
+<div id="adminEvents">Chargement…</div>
+<div class="actions"><button id="moreBtn" class="secondary hidden">Charger plus</button></div>
+</div>
+<div class="card"><h2>Gestion des comptes</h2><p class="muted">Pour créer un agent : Supabase → Authentication → Users → Add user. Le profil agent est créé automatiquement. Pour attribuer le rôle administrateur, appliquez la requête SQL indiquée dans le fichier INSTALLATION.</p></div>
+</section>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+</body></html>

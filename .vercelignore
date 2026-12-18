@@ -1,0 +1,6 @@
+legacy/tests/
+legacy/index.original.html
+app/
+devstack/
+supabase/
+docs/

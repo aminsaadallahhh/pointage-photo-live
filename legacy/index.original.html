@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f6b52">
+<title>Pointage Photo Live</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#17251f;background:#f3f6f4;--green:#0f6b52;--line:#d9e2dd;--muted:#5b6a63}
+*{box-sizing:border-box}body{margin:0;padding:18px 14px 40px}.wrap{max-width:850px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+h1{font-size:1.35rem;margin:0}h2{font-size:1.05rem;margin:0 0 12px}
+.card{background:white;border:1px solid var(--line);border-radius:13px;padding:16px;margin:12px 0}
+label{display:block;font-size:.9rem;font-weight:650;margin:9px 0 5px}
+input,select{width:100%;padding:11px;border:1px solid #cbd7d0;border-radius:8px;font:inherit;min-height:44px}
+button{border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:white;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
+button.secondary{background:#e5f0eb;color:#17382c;border:1px solid #cbded4}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 190px}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.muted{color:var(--muted);font-size:.9rem}
+.hidden{display:none!important}.video{width:100%;max-height:440px;aspect-ratio:4/3;object-fit:cover;background:#111;border-radius:10px}
+.status{padding:10px 12px;background:#eaf3ef;border-radius:9px;margin:10px 0}.warning{background:#fff1d6;color:#754800}
+.listitem{border:1px solid var(--line);border-radius:9px;padding:10px;margin:8px 0;overflow-wrap:anywhere}
+.listitem img{max-width:150px;display:block;border-radius:8px;margin-top:8px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#17251f;color:white;padding:12px 16px;border-radius:9px;max-width:92vw;display:none;z-index:5}
+small{color:var(--muted)}.pill{display:inline-block;background:#e5f0eb;padding:3px 8px;border-radius:20px;font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>📷 Pointage Photo Live</h1><div class="row" style="align-items:center"><span id="userLabel" class="muted"></span><button id="logout" class="secondary hidden">Déconnexion</button></div></header>
+
+<section id="loginView" class="card">
+<h2>Connexion</h2>
+<p class="muted">Connectez-vous avec l'adresse e-mail et le mot de passe fournis par l'administrateur.</p>
+<label for="email">Adresse e-mail</label><input id="email" type="email" autocomplete="username">
+<label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password">
+<div class="actions"><button id="loginBtn">Se connecter</button></div>
+<p class="muted">Les comptes sont créés par l'administrateur dans Supabase. Il n'y a pas d'inscription publique.</p>
+</section>
+
+<section id="agentView" class="hidden">
+<div class="card">
+<h2 id="hello">Espace agent</h2>
+<div class="row"><div><label for="workplace">Lieu de travail</label><select id="workplace"><option>Bureau</option><option>Télétravail</option><option>Déplacement / chantier</option></select></div></div>
+<div id="shiftStatus" class="status">Chargement de votre situation…</div>
+<div id="hourlyAlert" class="status warning hidden"></div>
+<p class="muted">La caméra doit être autorisée. Les photos sont envoyées dans le stockage privé de l'entreprise.</p>
+<video id="camera" class="video" autoplay playsinline muted></video>
+<div class="actions"><button id="cameraBtn" class="secondary">Activer la caméra</button><button id="flipBtn" class="secondary">Changer de caméra</button></div>
+<canvas id="canvas" class="hidden"></canvas>
+<div class="actions">
+<button id="entryBtn" disabled>Pointer l'entrée</button>
+<button id="hourlyBtn" disabled>Prendre la photo horaire</button>
+<button id="exitBtn" class="secondary" disabled>Pointer la sortie</button>
+</div>
+<p class="muted" id="countdown"></p>
+</div>
+<div class="card"><h2>Mon historique récent</h2><div id="myEvents" class="muted">Chargement…</div></div>
+</section>
+
+<section id="adminView" class="hidden">
+<div class="card">
+<h2>Tableau de bord administrateur</h2>
+<p class="muted">Les événements et photos de tous les agents sont centralisés ici.</p>
+<div class="row"><div><label for="filterDate">Date</label><input id="filterDate" type="date"></div><div><label for="filterAgent">Filtrer par e-mail</label><input id="filterAgent" type="text" placeholder="Rechercher un agent"></div></div>
+<div class="actions"><button id="refreshBtn">Actualiser</button><button id="csvBtn" class="secondary">Exporter CSV</button></div>
+<div id="adminEvents">Chargement…</div>
+</div>
+<div class="card"><h2>Gestion des comptes</h2><p class="muted">Pour créer un agent : Supabase → Authentication → Users → Add user. Le profil agent est créé automatiquement. Pour attribuer le rôle administrateur, appliquez la requête SQL indiquée dans le fichier INSTALLATION.</p></div>
+</section>
+</div>
+<div id="toast"></div>
+<script>
+(() => {
+  const SUPABASE_URL = "https://gyblcdqpypftkufzhldq.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_rK_ZQS3P7JLpVE7XUNgNEg_ZV2WOJrJ";
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const $ = s => document.querySelector(s);
+  let user=null, profile=null, stream=null, facing="user", shift=null, dueAt=null, tick=null, eventsCache=[];
+  const BUCKET="attendance-photos";
+  function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3500)}
+  function err(e){console.error(e);toast(e?.message||"Une erreur est survenue.")}
+  function show(which){["#loginView","#agentView","#adminView"].forEach(s=>$(s).classList.toggle("hidden",s!==which))}
+  function dateFmt(v){return new Date(v).toLocaleString("fr-FR")}
+  async function getProfile(u){
+    const {data,error}=await db.from("profiles").select("*").eq("id",u.id).single();
+    if(error) throw error; return data;
+  }
+  async function boot(){
+    const {data:{session}}=await db.auth.getSession();
+    if(session) await signedIn(session.user); else show("#loginView");
+  }
+  async function signedIn(u){
+    user=u; profile=await getProfile(u);
+    $("#userLabel").textContent=profile.full_name||u.email;
+    $("#logout").classList.remove("hidden");
+    if(profile.role==="admin"){show("#adminView");await loadAdmin()}
+    else {show("#agentView");$("#hello").textContent="Bonjour "+(profile.full_name||u.email);await loadAgent()}
+  }
+  $("#loginBtn").onclick=async()=>{
+    try{const {data,error}=await db.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)throw error;await signedIn(data.user)}
+    catch(e){err(e)}
+  };
+  $("#password").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click()});
+  $("#logout").onclick=async()=>{stopCamera();clearInterval(tick);await db.auth.signOut();user=null;profile=null;$("#logout").classList.add("hidden");$("#userLabel").textContent="";show("#loginView")};
+  db.auth.onAuthStateChange(async(_event,session)=>{if(!session){show("#loginView")}});
+  async function startCamera(){
+    try{stopCamera();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280}},audio:false});$("#camera").srcObject=stream;$("#cameraBtn").textContent="Caméra activée"}
+    catch(e){toast("Impossible d'activer la caméra : "+e.message)}
+  }
+  function stopCamera(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("#camera").srcObject=null;$("#cameraBtn").textContent="Activer la caméra"}
+  $("#cameraBtn").onclick=()=>stream?stopCamera():startCamera();
+  $("#flipBtn").onclick=()=>{facing=facing==="user"?"environment":"user";startCamera()};
+  async function takePhoto(){
+    if(!stream) await startCamera();
+    if(!stream) throw new Error("Activez la caméra avant de prendre une photo.");
+    const v=$("#camera"),c=$("#canvas");if(!v.videoWidth)await new Promise(r=>setTimeout(r,500));
+    c.width=v.videoWidth||960;c.height=v.videoHeight||720;c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+    const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.82));
+    if(!blob)throw new Error("La photo n'a pas pu être créée.");return blob;
+  }
+  async function uploadPhoto(blob){
+    const path=`${user.id}/${new Date().toISOString().replace(/[:.]/g,"-")}-${crypto.randomUUID()}.jpg`;
+    const {error}=await db.storage.from(BUCKET).upload(path,blob,{contentType:"image/jpeg",upsert:false});
+    if(error)throw error;return path;
+  }
+  async function locate(){
+    return new Promise(resolve=>{
+      if(!navigator.geolocation)return resolve(null);
+      navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve(null),{enableHighAccuracy:true,timeout:7000});
+    });
+  }
+  async function addEvent(kind){
+    const blob=await takePhoto(),path=await uploadPhoto(blob),location=(kind==="ENTRY"||kind==="EXIT")?await locate():null;
+    const {data,error}=await db.from("attendance_events").insert({
+      user_id:user.id,event_type:kind,photo_path:path,workplace:$("#workplace").value,
+      latitude:location?.lat??null,longitude:location?.lng??null,location_accuracy:location?.accuracy??null
+    }).select().single();
+    if(error)throw error;return data;
+  }
+  async function getShift(){
+    const {data,error}=await db.from("attendance_events").select("id,event_type,created_at").eq("user_id",user.id).in("event_type",["ENTRY","EXIT"]).order("created_at",{ascending:false}).limit(1);
+    if(error)throw error;
+    if(data?.[0]?.event_type==="ENTRY")return data[0];return null;
+  }
+  async function lastHourlyOrEntry(){
+    const {data,error}=await db.from("attendance_events").select("created_at,event_type").eq("user_id",user.id).in("event_type",["ENTRY","HOURLY"]).order("created_at",{ascending:false}).limit(1);
+    if(error)throw error;return data?.[0]||null;
+  }
+  async function loadAgent(){
+    shift=await getShift();
+    $("#shiftStatus").textContent=shift?"Pointage d'entrée actif depuis "+dateFmt(shift.created_at):"Aucun pointage d'entrée actif.";
+    $("#entryBtn").disabled=!!shift;$("#exitBtn").disabled=!shift;
+    $("#hourlyBtn").classList.toggle("hidden",!shift);$("#hourlyAlert").classList.toggle("hidden",!shift);
+    await refreshDue();await loadMyEvents();startMonitor();
+  }
+  async function refreshDue(){
+    if(!shift){dueAt=null;$("#hourlyAlert").classList.add("hidden");$("#hourlyBtn").disabled=true;$("#countdown").textContent="";return}
+    const last=await lastHourlyOrEntry();if(!last)return;
+    dueAt=new Date(new Date(last.created_at).getTime()+60*60*1000);
+    const due=Date.now()>=dueAt.getTime();
+    $("#hourlyAlert").classList.toggle("hidden",!due);
+    $("#hourlyAlert").textContent=due?"PHOTO OBLIGATOIRE : votre contrôle horaire est arrivé. Prenez une photo maintenant.":"Prochaine photo obligatoire à "+dueAt.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".";
+    $("#hourlyBtn").disabled=!due;
+    $("#countdown").textContent=due?"Votre photo horaire est en attente.":("Temps restant : "+Math.max(0,Math.ceil((dueAt-Date.now())/60000))+" min");
+  }
+  function startMonitor(){clearInterval(tick);tick=setInterval(()=>refreshDue().catch(err),30000)}
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&user&&profile?.role!=="admin")refreshDue().catch(err)});
+  $("#entryBtn").onclick=async()=>{try{if(!confirm("Confirmer le pointage d'entrée avec photo ?"))return;await addEvent("ENTRY");toast("Entrée enregistrée.");await loadAgent()}catch(e){err(e)}};
+  $("#hourlyBtn").onclick=async()=>{try{if(Date.now()<dueAt) return toast("La photo horaire n'est pas encore due.");$("#hourlyBtn").disabled=true;await addEvent("HOURLY");toast("Photo horaire enregistrée.");await loadAgent()}catch(e){$("#hourlyBtn").disabled=false;err(e)}};
+  $("#exitBtn").onclick=async()=>{try{if(!confirm("Confirmer le pointage de sortie avec photo ?"))return;await addEvent("EXIT");toast("Sortie enregistrée.");await loadAgent()}catch(e){err(e)}};
+  async function signedPhoto(path){const {data,error}=await db.storage.from(BUCKET).createSignedUrl(path,300);if(error)throw error;return data.signedUrl}
+  async function loadMyEvents(){
+    const {data,error}=await db.from("attendance_events").select("id,event_type,created_at,photo_path,workplace").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30);
+    if(error)throw error;
+    $("#myEvents").innerHTML="";
+    for(const ev of data||[]){const d=document.createElement("div");d.className="listitem";d.textContent=`${ev.event_type} · ${dateFmt(ev.created_at)} · ${ev.workplace||""}`;const url=await signedPhoto(ev.photo_path);const img=document.createElement("img");img.src=url;img.alt="Photo de pointage";d.append(img);$("#myEvents").append(d)}
+    if(!data?.length)$("#myEvents").textContent="Aucun pointage pour le moment.";
+  }
+  async function loadAdmin(){
+    let q=db.from("attendance_events").select("id,user_id,event_type,created_at,photo_path,workplace,latitude,longitude").order("created_at",{ascending:false}).limit(250);
+    const date=$("#filterDate").value;if(date){q=q.gte("created_at",date+"T00:00:00").lt("created_at",new Date(new Date(date+"T00:00:00").getTime()+86400000).toISOString())}
+    const {data,error}=await q;if(error)throw error;
+    const {data:profiles,error:pe}=await db.from("profiles").select("id,full_name,email");if(pe)throw pe;
+    const map=Object.fromEntries((profiles||[]).map(p=>[p.id,p]));
+    eventsCache=[];
+    $("#adminEvents").innerHTML="";
+    for(const ev of data||[]){
+      const p=map[ev.user_id]||{},label=p.full_name||p.email||ev.user_id;
+      if($("#filterAgent").value&&!label.toLowerCase().includes($("#filterAgent").value.toLowerCase()))continue;
+      const url=await signedPhoto(ev.photo_path);
+      const card=document.createElement("div");card.className="listitem";
+      const title=document.createElement("strong");title.textContent=`${label} — ${ev.event_type}`;
+      const meta=document.createElement("div");meta.className="muted";meta.textContent=`${dateFmt(ev.created_at)} · ${ev.workplace||""}`;
+      const img=document.createElement("img");img.src=url;img.alt="Photo de "+label;
+      card.append(title,meta,img);
+      if(ev.latitude!=null&&ev.longitude!=null){const loc=document.createElement("div");loc.className="muted";loc.textContent=`Position : ${ev.latitude.toFixed(5)}, ${ev.longitude.toFixed(5)} (±${Math.round(ev.location_accuracy||0)} m)`;card.append(loc)}
+      $("#adminEvents").append(card);
+      eventsCache.push({agent:label,type:ev.event_type,date:ev.created_at,workplace:ev.workplace||"",latitude:ev.latitude??"",longitude:ev.longitude??""});
+    }
+    if(!$("#adminEvents").children.length)$("#adminEvents").textContent="Aucun événement trouvé.";
+  }
+  $("#refreshBtn").onclick=()=>loadAdmin().catch(err);
+  $("#filterDate").onchange=()=>loadAdmin().catch(err);
+  $("#filterAgent").oninput=()=>loadAdmin().catch(err);
+  $("#csvBtn").onclick=()=>{
+    const cols=["agent","type","date","workplace","latitude","longitude"];
+    const csv=[cols.join(";"),...eventsCache.map(r=>cols.map(k=>JSON.stringify(r[k]??"")).join(";"))].join("\n");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="pointages.csv";a.click();URL.revokeObjectURL(a.href);
+  };
+  boot().catch(err);
+})();
+</script>
+</body></html>

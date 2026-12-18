@@ -1,0 +1,7 @@
+{
+  "name": "pointage-devstack",
+  "private": true,
+  "type": "module",
+  "description": "LOCAL DEVELOPMENT ONLY: a minimal stand-in for Supabase (auth, REST, storage) over a local Postgres, used for end-to-end tests.",
+  "dependencies": { "pg": "8.13.1" }
+}
